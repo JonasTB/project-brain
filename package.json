@@ -1,1 +1,10 @@
-{"type":"module"}
+{
+  "name": "project-brain-mcp",
+  "version": "0.1.1",
+  "private": true,
+  "type": "module",
+  "description": "Per-project Obsidian knowledge vault: local-first MCP server and CLI with per-project coordination, durable journal, idempotent operation_key and audit (Trusted Local).",
+  "bin": { "brain": "bin/brain", "brain-mcp": "bin/brain-mcp" },
+  "files": ["bin", "src", "templates", "docs"],
+  "scripts": { "test:isolation": "node --test test/isolation.test.ts" }
+}

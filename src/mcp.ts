@@ -52,7 +52,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   let msg: any; try { msg = JSON.parse(line); } catch { return; }
   const { id, method, params } = msg;
   const ok = (result: any) => id !== undefined && send({ jsonrpc: '2.0', id, result });
-  if (method === 'initialize') return ok({ protocolVersion: params?.protocolVersion || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'project-brain-mcp', version: '0.1.0+' + LOADED_BUILD } });
+  if (method === 'initialize') return ok({ protocolVersion: params?.protocolVersion || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'project-brain-mcp', version: '0.1.1+' + LOADED_BUILD } });
   // Discovery reflects the role: tools the role can never run are not offered (calls are still authorized one by one).
   if (method === 'tools/list') return ok({ tools: Object.entries(TOOLS).filter(([, t]) => MATRIX[t.op].includes(B.role)).map(([name, t]) => ({ name, description: t.desc, inputSchema: t.schema })) });
   if (method === 'tools/call') {
