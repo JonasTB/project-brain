@@ -5,7 +5,11 @@ description: Query and update the per-project Obsidian knowledge vault (rules, A
 
 # Project Brain
 
-Your role is fixed by the MCP server config (not by arguments). Tools (MCP `project-brain`): `brain_context`, `brain_search`, `brain_related`, `brain_get`, `brain_record`, `brain_propose`, `brain_validate`, `brain_reindex`, `brain_status`, `brain_resume`, `brain_init` (manager only).
+Your role and your project are fixed by the MCP server launch config (BRAIN_ROLE, BRAIN_PROJECT), not by arguments: a `project` or `role` argument may only repeat the bound value, anything else is refused. One server instance serves one project. Tools (MCP `project-brain`): `brain_context`, `brain_search`, `brain_related`, `brain_get`, `brain_record`, `brain_propose`, `brain_validate`, `brain_status`, `brain_resume`, plus `brain_reindex` and `brain_init` (manager only; other roles do not see them).
+
+Queries (`brain_context`, `brain_search`, `brain_related`, `brain_validate`, `brain_status`, `brain_resume`) never change notes or the index, so they serve the index as it is. If a query reports that the index is unavailable, or notes were changed outside `brain_record`, ask the manager to run `brain_reindex`.
+
+Retries: when a `brain_record`/`brain_propose` result is unknown (timeout, lost answer, `PARTIAL`, `TRANSIENT`), repeat the same call with the same `operation_key` (8-128 chars), never a blind second append.
 
 ## Procedure
 1. New session: `brain_resume` (rules, CURRENT_STATE, latest handoff, git head vs handoff). Verify against the code; report divergences, do not pick silently.

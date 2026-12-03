@@ -1,6 +1,8 @@
 // Minimal MCP stdio server (JSON-RPC 2.0, newline-delimited). No deps.
-// Identity comes from env BRAIN_ROLE set in the trusted client config -- never from tool arguments.
+// Identity and project come from the launch environment set in the trusted client config -- never from tool arguments.
+// One process serves one project with one role (FEAT-001): see authz.ts for the binding and the operation matrix.
 import * as L from './lib.ts';
+import { loadBinding, authorize, Denied, MATRIX, type Binding, type Op } from './authz.ts';
 import * as readline from 'node:readline';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -16,27 +18,33 @@ const STARTED_AT = new Date().toISOString();
 const isStale = () => { try { return srcSha() !== LOADED_BUILD; } catch { return true; } };
 const MUTATING = new Set(['brain_record', 'brain_propose', 'brain_init', 'brain_reindex']);
 
-const ROLE = (process.env.BRAIN_ROLE || 'reviewer') as L.Role; // least-privilege default
-if (ROLE === 'techlead') { process.stderr.write('MCP refuses role techlead (human-only)\n'); process.exit(2); }
-const DEFAULT_PROJECT = process.env.BRAIN_PROJECT;
-const proj = (a: any) => { const p = a.project || DEFAULT_PROJECT; if (!p) throw new Error('project required'); return p as string; };
-const vault = (a: any) => L.vaultPath(proj(a));
+// Deny by default: no complete, valid binding -> the server does not start.
+let B: Binding;
+try { B = loadBinding(process.env, 'mcp'); } catch (e: any) { process.stderr.write(`project-brain-mcp: ${e.message}\n`); process.exit(2); }
+const ROLE = B.role as L.Role;
+const DEFAULT_PROJECT = B.project;
+const vault = () => L.vaultPath(B.project);
 
-const obj = (props: Record<string, any>, req: string[] = []) => ({ type: 'object', properties: { project: { type: 'string', description: 'project id (default from env)' }, ...props }, required: req });
+const obj = (props: Record<string, any>, req: string[] = []) => ({ type: 'object', properties: { project: { type: 'string', description: 'optional; must equal the project this process is bound to' }, ...props }, required: req });
 const S = { type: 'string' }, N = { type: 'number' };
-const TOOLS: Record<string, { desc: string; schema: any; run: (a: any) => any }> = {
-  brain_whoami: { desc: 'Report the role and default project this MCP process runs as (identity check)', schema: obj({}), run: () => { const disk = (() => { try { return srcSha(); } catch { return 'unreadable'; } })(); return { role: ROLE, default_project: DEFAULT_PROJECT ?? null, cwd: process.cwd(), pid: process.pid, entrypoint: process.argv[1], maestri_terminal_id: process.env.MAESTRI_TERMINAL_ID ?? null, started_at: STARTED_AT, build: LOADED_BUILD, disk_build: disk, stale: disk !== LOADED_BUILD, note: disk !== LOADED_BUILD ? 'Source changed after this server started: restart the agent session to load the new code.' : undefined }; } },
-  brain_status: { desc: 'Index/vault diagnostics', schema: obj({}), run: (a) => L.status(proj(a)) },
-  brain_search: { desc: 'Full-text search (FTS5), ranked by type/status; returns snippets + source path', schema: obj({ query: S, limit: N, types: { type: 'array', items: S } }, ['query']), run: (a) => { L.reindex(vault(a)); return L.search(vault(a), a.query, { limit: Math.min(a.limit ?? 8, 20), types: a.types }); } },
-  brain_related: { desc: 'Graph neighbours (depth 1-2) of a note', schema: obj({ note: S, depth: N }, ['note']), run: (a) => L.related(vault(a), a.note, a.depth ?? 1) },
-  brain_get: { desc: 'Read a note by vault-relative path', schema: obj({ path: S }, ['path']), run: (a) => L.getNote(vault(a), a.path) },
-  brain_context: { desc: 'Compact task context: mandatory rules (never trimmed) + budgeted auxiliary context with references', schema: obj({ task_id: S, phase: N, token_budget: N, query: S }), run: (a) => L.context(vault(a), a) },
-  brain_propose: { desc: 'Propose an ADR/learning/rule change (stored as PROPOSED; only the Tech Lead can approve)', schema: obj({ title: S, content: S, kind: S }, ['title', 'content']), run: (a) => L.propose(proj(a), ROLE, a.title, a.content, a.kind) },
-  brain_record: { desc: 'Write a note in a folder permitted for your role', schema: obj({ path: S, content: S, mode: S }, ['path', 'content']), run: (a) => L.writeNote(proj(a), ROLE, a.path, a.content, a.mode) },
-  brain_validate: { desc: 'Check broken links, duplicate ids, invalid status, stale code refs', schema: obj({ repo: S }), run: (a) => L.validate(vault(a), a.repo) },
-  brain_reindex: { desc: 'Incremental reindex', schema: obj({}), run: (a) => L.reindex(vault(a)) },
-  brain_init: { desc: 'Idempotently create a project vault (manager only)', schema: { type: 'object', properties: { name: S, repo: S }, required: ['name'] }, run: (a) => { if (ROLE !== 'manager') throw new Error('DENIED: only manager may init'); return L.initProject(a.name, a.repo); } },
-  brain_resume: { desc: 'Session recovery: rules, CURRENT_STATE, latest handoff, git head/dirty count', schema: obj({ repo: S }), run: (a) => L.resume(proj(a), a.repo) },
+interface Tool { op: Op; desc: string; schema: any; run: (a: any, repo: string | null) => any }
+const TOOLS: Record<string, Tool> = {
+  brain_whoami: { op: 'whoami', desc: 'Report the role and project this MCP process is bound to (identity check)', schema: obj({}), run: () => { const disk = (() => { try { return srcSha(); } catch { return 'unreadable'; } })(); return { role: ROLE, project: B.project, default_project: DEFAULT_PROJECT, repo_bound: !!B.repo, cwd: process.cwd(), pid: process.pid, entrypoint: process.argv[1], maestri_terminal_id: process.env.MAESTRI_TERMINAL_ID ?? null, started_at: STARTED_AT, build: LOADED_BUILD, disk_build: disk, stale: disk !== LOADED_BUILD, note: disk !== LOADED_BUILD ? 'Source changed after this server started: restart the agent session to load the new code.' : undefined }; } },
+  brain_status: { op: 'status', desc: 'Index/vault diagnostics (read-only)', schema: obj({}), run: () => L.status(B.project) },
+  brain_search: { op: 'search', desc: 'Full-text search (FTS5), ranked by type/status; returns snippets + source path. Read-only: serves the current index.', schema: obj({ query: S, limit: N, types: { type: 'array', items: S } }, ['query']), run: (a) => L.search(vault(), a.query, { limit: Math.min(a.limit ?? 8, 20), types: a.types }) },
+  brain_related: { op: 'related', desc: 'Graph neighbours (depth 1-2) of a note (read-only)', schema: obj({ note: S, depth: N }, ['note']), run: (a) => L.related(vault(), a.note, a.depth ?? 1) },
+  brain_get: { op: 'get', desc: 'Read a note by vault-relative path', schema: obj({ path: S }, ['path']), run: (a) => L.getNote(vault(), a.path) },
+  brain_context: { op: 'context', desc: 'Compact task context: mandatory rules (never trimmed) + budgeted auxiliary context with references (read-only)', schema: obj({ task_id: S, phase: N, token_budget: N, query: S }), run: (a) => L.context(vault(), a) },
+  brain_propose: { op: 'propose', desc: 'Propose an ADR/learning/rule change (stored as PROPOSED; only the Tech Lead can approve)', schema: obj({ title: S, content: S, kind: S, operation_key: { type: 'string', description: 'optional idempotency key (8-128 chars A-Za-z0-9._:-); retry with the same key after an unknown result' } }, ['title', 'content']), run: (a) => L.propose(B.project, ROLE, a.title, a.content, a.kind, { operation_key: a.operation_key }) },
+  brain_record: { op: 'record', desc: 'Write a note in a folder permitted for your role', schema: obj({ path: S, content: S, mode: S, operation_key: { type: 'string', description: 'optional idempotency key (8-128 chars A-Za-z0-9._:-); retry with the same key after an unknown result' } }, ['path', 'content']), run: (a) => L.writeNote(B.project, ROLE, a.path, a.content, a.mode, { operation_key: a.operation_key }) },
+  brain_validate: { op: 'validate', desc: 'Check broken links, duplicate ids, invalid status, stale code refs (read-only; repo must be the configured one)', schema: obj({ repo: S }), run: (a, repo) => L.validate(vault(), repo ?? undefined) },
+  brain_reindex: { op: 'reindex', desc: 'Incremental reindex of the bound project (manager only)', schema: obj({}), run: () => L.reindex(vault()) },
+  brain_init: { op: 'init', desc: 'Idempotently create the bound project vault (manager only); rules are created as PROPOSED', schema: { type: 'object', properties: { name: S, repo: S, operation_key: { type: 'string', description: 'optional idempotency key (8-128 chars A-Za-z0-9._:-); retry with the same key after an unknown result' } }, required: ['name'] }, run: (a, repo) => {
+    if (typeof a.name !== 'string' || !a.name) throw new Error('name required');
+    if (L.projectId(a.name, repo ?? undefined) !== B.project) throw new Denied('project_mismatch', 'the project derived from name/repo differs from the project this process is bound to');
+    return L.initProject(a.name, repo ?? undefined, { role: ROLE, operation_key: a.operation_key });
+  } },
+  brain_resume: { op: 'resume', desc: 'Session recovery: rules, CURRENT_STATE, latest handoff, git head/dirty count (read-only)', schema: obj({ repo: S }), run: (a, repo) => L.resume(B.project, repo ?? undefined) },
 };
 
 const send = (m: any) => process.stdout.write(JSON.stringify(m) + '\n');
@@ -45,19 +53,23 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const { id, method, params } = msg;
   const ok = (result: any) => id !== undefined && send({ jsonrpc: '2.0', id, result });
   if (method === 'initialize') return ok({ protocolVersion: params?.protocolVersion || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'project-brain-mcp', version: '0.1.0+' + LOADED_BUILD } });
-  if (method === 'tools/list') return ok({ tools: Object.entries(TOOLS).map(([name, t]) => ({ name, description: t.desc, inputSchema: t.schema })) });
+  // Discovery reflects the role: tools the role can never run are not offered (calls are still authorized one by one).
+  if (method === 'tools/list') return ok({ tools: Object.entries(TOOLS).filter(([, t]) => MATRIX[t.op].includes(B.role)).map(([name, t]) => ({ name, description: t.desc, inputSchema: t.schema })) });
   if (method === 'tools/call') {
     const t0 = Date.now(); const name = params?.name; const a = params?.arguments || {};
     try {
-      const tool = TOOLS[name]; if (!tool) throw new Error('unknown tool');
+      const tool = Object.hasOwn(TOOLS, name) ? TOOLS[name] : undefined; if (!tool) throw new Error('unknown tool');
+      const { repo } = authorize(B, tool.op, a); // before the core: nothing is resolved or opened for a refused call
       if (MUTATING.has(name) && isStale()) throw new Error('STALE_SERVER: Project Brain code changed on disk after this MCP server started (build ' + LOADED_BUILD + '). Writes are refused; restart this agent session so the new code is loaded.');
-      const res = tool.run(a);
-      L.audit({ op: 'tool', tool: name, v: LOADED_BUILD, role: ROLE, project: a.project || DEFAULT_PROJECT, ms: Date.now() - t0, out_chars: JSON.stringify(res).length, result: 'OK' });
+      const res = tool.run(a, repo);
+      L.audit({ op: 'tool', tool: name, v: LOADED_BUILD, role: ROLE, project: B.project, ms: Date.now() - t0, out_chars: JSON.stringify(res).length, result: 'OK' });
       return ok({ content: [{ type: 'text', text: JSON.stringify(res, null, 1) }] });
     } catch (e: any) {
-      L.audit({ op: 'tool', tool: name, role: ROLE, result: 'ERROR', err: e.message });
+      // Denials are audited by code only: no selected project, no arguments, no note content.
+      if (e instanceof Denied) L.audit({ op: 'authz', surface: 'mcp', tool: typeof name === 'string' ? name.slice(0, 40) : null, role: ROLE, project: B.project, result: 'DENIED', code: e.code });
+      else L.audit({ op: 'tool', tool: typeof name === 'string' ? name.slice(0, 40) : null, role: ROLE, project: B.project, result: 'ERROR', err: e.message });
       return ok({ isError: true, content: [{ type: 'text', text: e.message }] });
-    }
+    } finally { L.releaseAll(); } // a query that threw before closing its database must not keep the coordinator
   }
   if (id !== undefined && !method?.startsWith('notifications/')) send({ jsonrpc: '2.0', id, error: { code: -32601, message: 'method not found' } });
 });
