@@ -4,19 +4,99 @@
 
 ![Project Brain banner. Persistent, project-aware memory for AI agents. Local-first, MCP, Markdown, and SQLite.](assets/banner.svg)
 
-**Persistent, project-aware memory for AI agents.**
+**A local second brain for your projects, AI assistants, and Obsidian.**
 
 Local-first · MCP · Markdown · SQLite
 
-Project Brain gives software teams a local place to record rules, architectural decisions, procedures, and handoffs that survive an agent session. A local Model Context Protocol (MCP) server lets an agent retrieve that material and record findings within the permissions of its assigned role. A command-line interface provides operator and diagnostic commands. Markdown is the source of truth. SQLite supplies a rebuildable search index and a separate operation journal.
+Keep project decisions, procedures, and lessons in Markdown that you can open in Obsidian. Claude Code and Codex can search the same notes through a local Model Context Protocol (MCP) server and record useful findings within the permissions of their assigned role. SQLite provides a rebuildable search index and a separate operation journal.
 
 This README describes Stable **v0.1.1**, build **`0.1.1+2788fe4c8a53`**, in the **Trusted Local** profile. See the [v0.1.1 release notes](docs/RELEASE-NOTES.md).
+
+## Quick start
+
+All commands below are self-contained: they use the Node.js binary and the installed runtime directly, so no `brain` command has to exist in your terminal.
+
+### 1. Install and create a vault
+
+On macOS, follow [Installation](#installation) with Node.js 24.4.1. If you already have the Stable build, reuse its absolute installation path. Start with a new vault ID, such as `my-project`.
+
+```sh
+PB_NODE="$(command -v node)"
+PB_INSTALL="$HOME/.local/share/project-brain/runtime-0.1.1"
+PB_ROOT="$HOME/Obsidian/ProjectBrain"
+PB_AUDIT="$HOME/.local/state/project-brain/my-project"
+mkdir -p "$PB_ROOT" "$PB_AUDIT"
+(
+  unset BRAIN_REPO
+  BRAIN_ROLE=manager BRAIN_PROJECT=my-project BRAIN_ROOT="$PB_ROOT" \
+    BRAIN_HOME="$PB_AUDIT" "$PB_NODE" --no-warnings "$PB_INSTALL/src/cli.ts" init my-project
+)
+```
+
+### 2. Connect your assistant
+
+In **Claude Code**, run this from the repository root to keep the entry local to that project.
+
+```sh
+claude mcp add --scope local --transport stdio project-brain \
+  -e BRAIN_ROLE=builder -e BRAIN_PROJECT=my-project \
+  -e "BRAIN_ROOT=$PB_ROOT" -e "BRAIN_HOME=$PB_AUDIT" \
+  -- "$PB_NODE" --no-warnings "$PB_INSTALL/src/mcp.ts"
+```
+
+In **Codex**, put the block below in the repository's `.codex/config.toml`. Replace the example paths with the absolute values from step 1 and trust the repository if prompted. Keep this file out of commits, because it holds local paths.
+
+```toml
+[mcp_servers.project-brain]
+command = "/absolute/path/to/node"
+args = ["--no-warnings", "/absolute/path/to/runtime/src/mcp.ts"]
+
+[mcp_servers.project-brain.env]
+BRAIN_ROLE = "builder"
+BRAIN_PROJECT = "my-project"
+BRAIN_ROOT = "/absolute/path/to/Obsidian/ProjectBrain"
+BRAIN_HOME = "/absolute/path/to/audit/my-project"
+```
+
+If you are moving a working server from user scope, archive and remove its global entry after adding the local entry. A global entry can still be visible in other projects. In a fresh session, use `/mcp` to inspect the catalog and `brain_whoami` to check the binding. Your client may ask for tool approval. [Claude Code scopes](https://code.claude.com/docs/en/mcp#installation-scopes) · [Codex project scope](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
+
+### 3. Open Obsidian and add daily instructions
+
+In Obsidian, open `$PB_ROOT/my-project` as a vault and start with `00_HOME/INDEX.md`. Use Markdown links or wikilinks to connect related notes. Project Brain updates its index after an authorized MCP write. After editing Markdown in Obsidian, refresh the index so the changes show up in MCP search. This command runs the CLI directly and works in a new terminal:
+
+```sh
+PB_NODE="$(command -v node)"
+PB_INSTALL="$HOME/.local/share/project-brain/runtime-0.1.1"
+PB_ROOT="$HOME/Obsidian/ProjectBrain"
+PB_AUDIT="$HOME/.local/state/project-brain/my-project"
+(
+  unset BRAIN_REPO
+  BRAIN_ROLE=manager BRAIN_PROJECT=my-project BRAIN_ROOT="$PB_ROOT" \
+    BRAIN_HOME="$PB_AUDIT" "$PB_NODE" --no-warnings "$PB_INSTALL/src/cli.ts" reindex
+)
+```
+
+Add these instructions to `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`. Replace the example project with your authorized workspace and use the [Project Brain skill](templates/SKILL.md) if it is installed.
+
+```markdown
+In the authorized my-project workspace, confirm the local project-brain binding,
+then search for relevant notes before substantial work. After a verified delivery,
+record only useful lessons in 08_LEARNINGS. Search for duplicates first.
+Use the same operation_key and payload when retrying a write.
+Keep secrets and sensitive information out of notes.
+```
+
+Open the assistant in the project root and ask for work as usual. These instructions guide the model and require no hooks. The model may miss a lookup or write. A stopped turn alone is insufficient evidence of delivery.
+
+### 4. Add another project
+
+Initialize a distinct vault ID with a separate audit path (repeat step 1 with a new ID), then repeat the project-local client setup from step 2. Every process serves one vault. To reuse general patterns across personal projects, provision a separate catalog, populate it with reviewed and sanitized notes, and expose only its query tools in the authorized workspaces. Stable has no federated search or automatic promotion across vaults. See [MCP configuration](#mcp-configuration) for role and repository bindings.
 
 ## Table of contents
 
 - [Motivation](#motivation) · [What Project Brain is](#what-project-brain-is) · [What Project Brain is not](#what-project-brain-is-not) · [Key features](#key-features)
 - [Architecture](#architecture) · [Knowledge model and storage layout](#knowledge-model-and-storage-layout) · [How it works](#how-it-works)
-- [Requirements](#requirements) · [Installation](#installation) · [Quick start](#quick-start) · [MCP configuration](#mcp-configuration)
+- [Requirements](#requirements) · [Installation](#installation) · [MCP configuration](#mcp-configuration)
 - [MCP tools reference](#mcp-tools-reference) · [CLI reference](#cli-reference) · [Practical usage examples](#practical-usage-examples)
 - [Supported and validated integrations](#supported-and-validated-integrations) · [Use cases](#use-cases) · [Validated results and evidence](#validated-results-and-evidence)
 - [Security and Trusted Local limitations](#security-and-trusted-local-limitations) · [Concurrency, durability and idempotency](#concurrency-durability-and-idempotency) · [Backup, recovery and upgrade policy](#backup-recovery-and-upgrade-policy)
@@ -189,9 +269,9 @@ Confirm that `"$PB_NODE" --version` reports `v24.4.1`. Then run the reproduction
 
 The manifest lives outside the package and is generated before the package becomes read-only. For Trusted Local use, provision the executable, launcher settings, and destination parent outside agent-writable locations. The example path is a starting point; verify the actual host policy and each agent route before treating it as protected.
 
-## Quick start
+## Diagnostic walkthrough
 
-Create separate storage directories and initialize a new example vault as manager. The demo uses no repository binding and does not touch an existing vault unless you choose the same state path and project ID.
+Create separate storage directories and initialize a throwaway vault as manager. The demo uses no repository binding and does not touch an existing vault unless you choose the same state path and project ID. It reuses `PB_NODE` and `PB_INSTALL` from the [Installation](#installation) section.
 
 ```sh
 PB_STATE="$(mktemp -d)"
@@ -216,7 +296,7 @@ When `BRAIN_REPO` is configured, a `repo` argument may only repeat that reposito
 
 ### Claude Code
 
-Run from the project workspace with the quick-start shell variables still set. The example registers a local-scope Builder entry. [Claude Code MCP configuration](https://code.claude.com/docs/en/mcp)
+Run from the project workspace with the [diagnostic walkthrough](#diagnostic-walkthrough) shell variables still set. The example registers a local-scope Builder entry. [Claude Code MCP configuration](https://code.claude.com/docs/en/mcp)
 
 ```sh
 claude mcp add --scope local \
@@ -372,10 +452,12 @@ $ brain resume --task DEMO-001
 
 | Client or host | Evidence for this release |
 | --- | --- |
-| Claude Code | Local stdio configuration, a versioned [settings template](templates/claude-settings.git-deny.json), [agent skill](templates/SKILL.md), [role addenda](templates/role-addenda/), and [Claude hook launcher](bin/hook-claude) are available. Native Claude Code sessions on the Stable build remain unverified. |
+| Claude Code | Local stdio configuration, a versioned [settings template](templates/claude-settings.git-deny.json), [agent skill](templates/SKILL.md), [role addenda](templates/role-addenda/), and [Claude hook launcher](bin/hook-claude) are available. A personal session on Stable v0.1.1 queried the vault and recorded one synthetic learning. |
 | OpenCode | Native local stdio dogfooding was observed on the earlier adopted build `0.1.0+3ea80cd80f8d`. Stable was checked through isolated stdio subprocesses and route-specific probes. The OpenCode client version and configuration format need separate verification when upgraded. |
-| OpenBot | Used as the orchestration environment for the native agent pilot. The standalone CLI and stdio server run independently of OpenBot. |
-| Cursor, Codex, VS Code, and other MCP hosts | Client-specific setup and end-to-end behavior were not validated for this release. Generic stdio compatibility is a possibility. Client rule templates and the `mcp_registered` heuristic do not establish compatibility or effective protection. |
+| OpenBot | Used in the earlier agent pilot. Stable adoption through OpenBot remains paused. The standalone CLI and stdio server run independently. |
+| Codex | A separate personal session on Stable v0.1.1 confirmed the project binding and retrieved the synthetic learning recorded by Claude Code. |
+| Obsidian | The same learning was opened and inspected in the project vault. |
+| Cursor, VS Code, and other MCP hosts | Client-specific setup and end-to-end behavior were not validated for this release. Generic stdio compatibility is a possibility. Client rule templates and the `mcp_registered` heuristic do not establish compatibility or effective protection. |
 
 ## Use cases
 
