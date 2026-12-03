@@ -30,17 +30,12 @@ export class Partial extends Error { constructor(m: string) { super('PARTIAL: ' 
 export const sha256 = (x: string | Buffer) => crypto.createHash('sha256').update(x).digest('hex');
 export function hashFile(f: string): string | null { try { return sha256(fs.readFileSync(f)); } catch (e: any) { if (e.code === 'ENOENT') return null; throw e; } }
 
-// ---------- test-only fault injection (inactive unless BRAIN_TEST_FAULT is set by the harness) ----------
-// BRAIN_TEST_FAULT="point:action" with action kill | throw | sleep=MS. Points are named where the write path crosses a durable step.
-export function fault(point: string) {
-  const f = process.env.BRAIN_TEST_FAULT; if (!f) return;
-  for (const spec of f.split(',')) {
-    const [p, a] = spec.split(':'); if (p !== point) continue;
-    if (a === 'kill') process.kill(process.pid, 'SIGKILL');
-    else if (a === 'throw') throw new Error('injected fault at ' + point);
-    else if (a?.startsWith('sleep=')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(a.slice(6)));
-  }
-}
+// ---------- failure-injection seam (inert in operational and distribution builds) ----------
+// FEAT-003 gate: this function does nothing and reads nothing from the environment. Durable steps call it so that a disposable
+// test copy (tools/make-test-copy.mjs, never shipped) can swap this block for an injector and interrupt the process at a named step.
+// BEGIN-SEAM
+export function fault(_point: string): void { /* inert */ }
+// END-SEAM
 
 // ---------- coordinator ----------
 export function coordDir(root: string, project: string, create: boolean) {
