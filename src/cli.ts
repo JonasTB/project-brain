@@ -18,7 +18,7 @@ function confirmHuman(msg: string) {
   if (b.toString('utf8', 0, n).trim() !== 'APPROVE') { console.error('aborted'); process.exit(3); }
 }
 if (!cmd || !Object.hasOwn(OPS, cmd)) {
-  console.log('brain <init NAME [--repo PATH] | status | reindex | search Q | related NOTE | context --task ID --phase N | validate [--repo PATH] | resume [--repo PATH] | approve PATH>\nRequired environment: BRAIN_ROLE (manager|builder|reviewer|techlead), BRAIN_PROJECT, BRAIN_ROOT, BRAIN_HOME. Optional: BRAIN_REPO.');
+  console.log('brain <init NAME [--repo PATH] | status | reindex | search Q | related NOTE | context --task ID --phase N | validate [--repo PATH] | resume [--task ID] [--repo PATH] | approve PATH>\nRequired environment: BRAIN_ROLE (manager|builder|reviewer|techlead), BRAIN_PROJECT, BRAIN_ROOT, BRAIN_HOME. Optional: BRAIN_REPO.');
 } else {
   let B;
   try { B = loadBinding(process.env, 'cli'); } catch (e: any) { console.error(`brain: ${e.message}`); process.exit(2); }
@@ -41,7 +41,11 @@ if (!cmd || !Object.hasOwn(OPS, cmd)) {
       case 'related': out(L.related(vault(), rest[0], Number(flag('depth') || 1))); break;
       case 'context': out(L.context(vault(), { task_id: flag('task'), phase: flag('phase') ? Number(flag('phase')) : undefined, token_budget: flag('budget') ? Number(flag('budget')) : undefined, query: flag('query') })); break;
       case 'validate': out(L.validate(vault(), repo ?? undefined)); break;
-      case 'resume': out(L.resume(project, repo ?? undefined)); break;
+      case 'resume': {
+        const ti = rest.indexOf('--task'); const task = flag('task');
+        if (ti >= 0 && (task === undefined || task.startsWith('--'))) throw new Error('--task requires a task ID');
+        out(L.resume(project, repo ?? undefined, task)); break;
+      }
       case 'approve': {
         // No coordinator is held while the operator decides. Note state is observed first; after the answer the state and the
         // authorization are checked again, under the coordinator, at the moment the approval takes effect (FEAT-002).

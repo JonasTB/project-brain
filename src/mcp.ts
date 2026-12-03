@@ -44,7 +44,7 @@ const TOOLS: Record<string, Tool> = {
     if (L.projectId(a.name, repo ?? undefined) !== B.project) throw new Denied('project_mismatch', 'the project derived from name/repo differs from the project this process is bound to');
     return L.initProject(a.name, repo ?? undefined, { role: ROLE, operation_key: a.operation_key });
   } },
-  brain_resume: { op: 'resume', desc: 'Session recovery: rules, CURRENT_STATE, latest handoff, git head/dirty count (read-only)', schema: obj({ repo: S }), run: (a, repo) => L.resume(B.project, repo ?? undefined) },
+  brain_resume: { op: 'resume', desc: 'Session recovery: rules, CURRENT_STATE, the handoff of ONE task (task_id; without it latest_handoff is null and handoff_selection.status is task_required), git head/dirty count (read-only)', schema: obj({ repo: S, task_id: { type: 'string', description: 'task identifier (e.g. DF-003, FEAT-004); the handoff is selected only among the handoffs of this task, never by path order' } }), run: (a, repo) => L.resume(B.project, repo ?? undefined, a.task_id) },
 };
 
 const send = (m: any) => process.stdout.write(JSON.stringify(m) + '\n');

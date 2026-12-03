@@ -12,7 +12,7 @@ Queries (`brain_context`, `brain_search`, `brain_related`, `brain_validate`, `br
 Retries: when a `brain_record`/`brain_propose` result is unknown (timeout, lost answer, `PARTIAL`, `TRANSIENT`), repeat the same call with the same `operation_key` (8-128 chars), never a blind second append.
 
 ## Procedure
-1. New session: `brain_resume` (rules, CURRENT_STATE, latest handoff, git head vs handoff). Verify against the code; report divergences, do not pick silently.
+1. New session: `brain_resume {task_id}` (rules, CURRENT_STATE, the handoff of THAT task, git head vs handoff). Without `task_id` no handoff is returned (`handoff_selection.status = task_required`); on `no_match`, `metadata_incomplete`, `ambiguous` or `index_not_ready` read `handoff_selection.reason` and do not guess. Verify against the code; report divergences, do not pick silently.
 2. Before a phase: `brain_context {task_id, phase, token_budget}`. Mandatory rules always come back in full. Cite `consulted` paths.
 3. Need detail: `brain_search` then `brain_related` (depth ≤2) then `brain_get` only the notes you need.
 4. Write only what you own: manager → plans/handoffs/features; builder → 05_CODE_MAP, 08_LEARNINGS, handoffs; reviewer → 06_REVIEWS. Everything else: `brain_propose`.

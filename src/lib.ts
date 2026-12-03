@@ -469,6 +469,28 @@ export function splitFrontmatter(src: string): { raw: string; body: string } {
   return m ? { raw: m[0], body: src.slice(m[0].length) } : { raw: '', body: src };
 }
 
+/**
+ * FEAT-004: handoff_recorded_at belongs to the runtime. Every line of that key (any spelling of the key, with the indented
+ * continuation of its value) is removed from what the agent sent; the runtime then writes its own value. Returns what was removed.
+ */
+function stripRecordedAt(raw: string): { raw: string; supplied: string[] } {
+  const out: string[] = []; const supplied: string[] = []; let skipping = false;
+  for (const line of raw.split(/(?<=\n)/)) {
+    const t = line.replace(/\r?\n$/, '');
+    const m = /^[ \t]*["']?handoff_recorded_at["']?[ \t]*:(.*)$/i.exec(t);
+    if (m) { supplied.push(unq(m[1])); skipping = true; continue; }
+    if (skipping && /^[ \t]+\S/.test(t)) continue;
+    skipping = false; out.push(line);
+  }
+  return { raw: out.join(''), supplied };
+}
+/** The one well-formed stamp of an existing note's frontmatter, or null (absent, duplicated or malformed stamps are never carried over). */
+function existingRecordedAt(rawFm: string): string | null {
+  const v = fmOccurrences(rawFm.replace(/^\uFEFF/, ''))?.[RECORDED_AT_KEY] ?? [];
+  return v.length === 1 && stampFormatOk(v[0]) ? v[0] : null;
+}
+const addFmLine = (raw: string, line: string) => (raw === '' ? `---\n${line}\n---\n` : raw.replace(/^(\uFEFF?---[ \t]*\r?\n)/, (m) => `${m}${line}\n`));
+
 export interface WriteOpts { operation_key?: string; payload?: string; kind?: string }
 /** FEAT-002: the whole validate -> read -> modify -> publish -> index cycle runs under the project coordinator shared by MCP and CLI. */
 export function writeNote(project: string, role: Role, rel: string, content: string, mode: 'create' | 'overwrite' | 'append' = 'overwrite', opts: WriteOpts = {}) {
@@ -501,6 +523,7 @@ function writeNoteLocked(j: C.Journal, project: string, role: Role, rel: string,
   if (role !== 'techlead' && p.rel.startsWith('01_RULES/')) return deny('permanent rules are Tech Lead only');
   if (mode === 'create' && exists) return deny('exists');
   const notes: string[] = [];
+  let recordedAt: string | null = null;
   let out: string;
 
   if (mode === 'append' && exists) {
@@ -538,9 +561,20 @@ function writeNoteLocked(j: C.Journal, project: string, role: Role, rel: string,
         notes.push(`status defaulted to ${keep}`);
       }
     }
+    // FEAT-004: the runtime, not the payload, decides handoff_recorded_at. New handoff: now (UTC, ms). Existing one: the stamp it already had.
+    // It is added AFTER the idempotency payload was fixed, so the operation identity (and every replay) does not depend on it.
+    if (isHandoffRel(p.rel)) {
+      const prevIsHandoff = exists && String(prevFm.type) === 'handoff';
+      const keep = prevIsHandoff ? existingRecordedAt(prevSplit.raw) : null;
+      const stripped = stripRecordedAt(raw); raw = stripped.raw;
+      recordedAt = keep ?? (prevIsHandoff ? null : new Date().toISOString());
+      if (recordedAt) raw = addFmLine(raw, `${RECORDED_AT_KEY}: ${recordedAt}`);
+      if (stripped.supplied.length > 1 || (stripped.supplied.length === 1 && stripped.supplied[0] !== recordedAt)) notes.push(`${RECORDED_AT_KEY} is set by the runtime; the supplied value was ignored`);
+    }
     out = raw + body;
   }
-  const result = { path: p.rel, mode: mode === 'append' && !exists ? 'create' : mode, notes };
+  const result: Record<string, unknown> = { path: p.rel, mode: mode === 'append' && !exists ? 'create' : mode, notes };
+  if (recordedAt) result[RECORDED_AT_KEY] = recordedAt;
   const pub = publish(j, vault, { key, role, kind, rel: p.rel, full: p.full, out, payload, result });
   audit({ op: 'write', v: 'frontmatter-v2', project, role, path: p.rel, mode, result: 'OK', bytes: content.length, keyed: !!key });
   return pub.finish();
@@ -655,14 +689,166 @@ function initLocked(name: string, repo: string | undefined, role: Role, id: stri
   return { project: id, vault, created, index: idx };
 }
 
-// ---------- resume ----------
-export function resume(project: string, repo?: string) {
+// ---------- resume (FEAT-004: task-aware handoff selection) ----------
+const HANDOFF_DIR = '09_HANDOFFS/';
+const CURRENT_STATE_REL = '09_HANDOFFS/CURRENT_STATE.md';
+export const RECORDED_AT_KEY = 'handoff_recorded_at';
+const TASK_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const LEGACY_ID_RE = /^((?:DF|FEAT)-\d+)(?![A-Za-z0-9])/;
+const RECORDED_AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const FUTURE_SKEW_MS = 5 * 60_000;
+/** A runtime stamp is canonical UTC with milliseconds, a real calendar instant, and not later than now (plus a small clock skew). */
+const stampFormatOk = (v: string) => RECORDED_AT_RE.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v;
+const stampOk = (v: string) => stampFormatOk(v) && Date.parse(v) <= Date.now() + FUTURE_SKEW_MS;
+const isHandoffRel = (rel: string) => rel.startsWith(HANDOFF_DIR) && rel !== CURRENT_STATE_REL;
+
+function checkTaskId(t: unknown): string | null {
+  if (t === undefined || t === null || t === '') return null;
+  if (typeof t !== 'string' || !TASK_RE.test(t)) throw new Error('invalid task_id (1-64 chars of A-Z a-z 0-9 . _ -, starting with a letter or digit)');
+  return t;
+}
+/**
+ * Every occurrence of every top-level frontmatter key, seen the way the indexer's parser sees the block, but WITHOUT merging
+ * duplicates: the parser keeps the last value, which must never decide identity, status or recency by itself.
+ */
+function fmOccurrences(src: string): Record<string, string[]> | null {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(src);
+  if (!m) return null;
+  const out: Record<string, string[]> = {};
+  for (const line of m[1].split(/\r?\n/)) { const km = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(line); if (km) (out[km[1]] ??= []).push(unq(km[2])); }
+  return out;
+}
+interface HNote {
+  path: string; body: string; id: string | null; status: string;
+  identity: string | null; source: 'task_id' | 'legacy_title_basename' | null; claims: string[];
+  recordedAt: string | null; supersedes: string[]; problems: string[];
+}
+/** null = not a handoff. Otherwise the note with its identity, vigency and recency evidence, and every problem that makes it unusable. */
+function readHandoff(rel: string, src: string): HNote | null {
+  const occ = fmOccurrences(src); if (!occ) return null;
+  const types = occ.type ?? [];
+  if (!types.includes('handoff')) return null;
+  const { fm, body } = parseNote(src);
+  const problems: string[] = [];
+  if (types.length > 1) problems.push('duplicate type');
+  const st = occ.status ?? []; let status = 'PROPOSED';
+  if (st.length > 1) problems.push('duplicate status');
+  else if (st.length === 1) { status = st[0].toUpperCase(); if (!STATUSES.includes(status)) problems.push('invalid status'); }
+  const claims = new Set<string>(); let identity: string | null = null; let source: HNote['source'] = null;
+  const tv = occ.task_id ?? [];
+  if (tv.length) {
+    for (const v of tv) if (TASK_RE.test(v)) claims.add(v);
+    if (tv.length > 1) problems.push('duplicate task_id');
+    else if (!TASK_RE.test(tv[0])) problems.push('invalid task_id');
+    else { identity = tv[0]; source = 'task_id'; }
+  } else {
+    // Legacy convention, conservative: the SAME full DF-n / FEAT-n id leads the title and the file name (after an optional numeric ordering prefix).
+    const titles = occ.title ?? [];
+    const tIds = titles.map((t) => LEGACY_ID_RE.exec(t)?.[1]).filter((x): x is string => !!x);
+    const bId = LEGACY_ID_RE.exec(path.posix.basename(rel, '.md').replace(/^\d+[-_.]/, ''))?.[1] ?? null;
+    for (const x of tIds) claims.add(x); if (bId) claims.add(bId);
+    if (titles.length > 1) problems.push('duplicate title');
+    else if (tIds.length === 1 && bId && tIds[0] === bId) { identity = bId; source = 'legacy_title_basename'; }
+    else if (tIds.length === 1 && bId) problems.push(`conflicting legacy identifiers (title ${tIds[0]}, file name ${bId})`);
+    else if (tIds.length || bId) problems.push('isolated legacy identifier (the title and the file name must both start with the same DF/FEAT id)');
+  }
+  if (identity) claims.add(identity);
+  const av = occ[RECORDED_AT_KEY] ?? []; let recordedAt: string | null = null;
+  if (av.length > 1) problems.push(`duplicate ${RECORDED_AT_KEY}`);
+  else if (av.length === 1) { if (stampOk(av[0])) recordedAt = av[0]; else problems.push(`invalid ${RECORDED_AT_KEY}`); }
+  if ((occ.supersedes ?? []).length > 1) problems.push('duplicate supersedes');
+  const ids = occ.id ?? [];
+  if (ids.length > 1) problems.push('duplicate id');
+  return { path: rel, body, id: ids.length === 1 ? ids[0] : null, status, identity, source, claims: [...claims], recordedAt, supersedes: (occ.supersedes ?? []).length === 1 ? asList(fm.supersedes).map((s) => s.trim()).filter(Boolean) : [], problems };
+}
+/** Read-only: paths of operations still waiting for recovery (never creates anything). null = the journal could not be read. */
+function pendingOpPaths(project: string): string[] | null {
+  try {
+    const f = path.join(C.coordDir(BRAIN_ROOT, project, false), 'journal.db'); if (!fs.existsSync(f)) return [];
+    const db = new DatabaseSync(f, { readOnly: true, timeout: 500 });
+    try { return (db.prepare("SELECT path FROM ops WHERE phase IN ('INTENT','PUBLISHED')").all() as any[]).map((r) => String(r.path)); } finally { db.close(); }
+  } catch { return null; }
+}
+const refOf = (n: HNote) => ({ path: n.path, note_status: n.status, identity_source: n.source, recorded_at: n.recordedAt });
+
+/** Selects the handoff of ONE task. Never looks at path order, file times or the journal's retention. */
+function selectHandoff(db: DatabaseSync, vault: string, project: string, task: string): { selection: any; latest: { path: string; body: string } | null } {
+  const out = (status: string, reason_code: string, reason: string, extra: Record<string, unknown> = {}, latest: { path: string; body: string } | null = null) => ({ selection: { status, task_id: task, reason_code, reason, ...extra }, latest });
+  // 1. The index must describe what is on disk in the handoff area, and no operation on it may be unfinished.
+  const disk = new Map<string, string>();
+  try { const st = fs.lstatSync(path.join(vault, '09_HANDOFFS')); if (st.isDirectory()) { const files: string[] = []; walk(path.join(vault, '09_HANDOFFS'), vault, files); for (const rel of files) disk.set(rel, fs.readFileSync(path.join(vault, rel), 'utf8')); } } catch { /* no handoff area */ }
+  const idx = new Map(q(db, "SELECT path,hash FROM notes WHERE substr(path,1,12)='09_HANDOFFS/'").map((r) => [String(r.path), String(r.hash)]));
+  const unsynced = new Set<string>();
+  for (const [rel, src] of disk) if (idx.get(rel) !== C.sha256(src)) unsynced.add(rel);
+  for (const rel of idx.keys()) if (!disk.has(rel)) unsynced.add(rel);
+  const pend = pendingOpPaths(project);
+  const parsed: HNote[] = []; for (const [rel, src] of disk) { if (rel === CURRENT_STATE_REL) continue; const n = readHandoff(rel, src); if (n) parsed.push(n); }
+  const pendingHere = (pend ?? []).filter((p) => p.startsWith(HANDOFF_DIR));
+  if (pend === null || pendingHere.length || unsynced.size) {
+    const mayBeTask = (rel: string) => { const n = parsed.find((x) => x.path === rel); return !disk.has(rel) || (!!n && (n.identity === task || n.claims.includes(task))); };
+    const rel = [...new Set([...unsynced, ...pendingHere])].filter(mayBeTask).sort();
+    const why = pend === null ? ['journal_unreadable', 'the operation journal cannot be read, so unfinished writes cannot be excluded']
+      : pendingHere.length ? ['pending_operation', 'a write in the handoff area is unfinished (the next write or an explicit reindex completes it)']
+      : ['index_inconsistent', 'the index does not match the handoff files on disk (run an explicit reindex)'];
+    return out('index_not_ready', why[0], `${why[1]}; no handoff is returned as current. Use brain_search and brain_get to inspect.`, { references: rel.map((p) => ({ path: p })), unfinished_or_unsynced_in_handoff_area: unsynced.size + pendingHere.length });
+  }
+  // 2. Candidates of the requested task. A record that claims the task but whose metadata is unusable is never selected, only reported.
+  const mine = parsed.filter((n) => n.identity === task && !n.problems.length);
+  const unusable = parsed.filter((n) => n.problems.length && (n.identity === task || n.claims.includes(task)));
+  const unusableRefs = unusable.map((n) => ({ path: n.path, reason: n.problems.join('; ') })).sort((a, b) => a.path.localeCompare(b.path));
+  if (!mine.length) {
+    if (unusable.length) return out('metadata_incomplete', 'unusable_metadata', 'records that claim this task exist but their metadata is incomplete, duplicated or conflicting, so none can be selected automatically; inspect them with brain_get', { references: unusableRefs });
+    return out('no_match', 'no_handoff_for_task', 'no handoff is recorded for this task; nothing of another task is returned. Use brain_search to look for related notes.');
+  }
+  // 3. Explicit supersedes, only inside the same task and only through an unambiguous reference (exact vault path, with or without .md, or a unique explicit id).
+  const resolve = (ref: string) => { const s = new Set<HNote>(); for (const n of parsed) if (n.path === ref || n.path === ref + '.md' || (n.id !== null && n.id === ref)) s.add(n); return [...s]; };
+  const edges: Array<[HNote, HNote]> = [];
+  for (const n of mine) {
+    if (n.status === 'STALE') continue; // a stale record no longer vouches for anything
+    for (const ref of n.supersedes) {
+      const hit = resolve(ref); const inTask = hit.filter((h) => h.identity === task && !h.problems.length);
+      if (!inTask.length) continue; // unresolved, another task or unusable: never deactivates anything
+      if (hit.length > 1) return out('ambiguous', 'supersedes_ambiguous_reference', `the supersedes reference "${ref}" of ${n.path} matches more than one handoff`, { references: [n, ...hit].map(refOf) });
+      edges.push([n, inTask[0]]);
+    }
+  }
+  const cyc = (() => { const color = new Map<HNote, number>(); const st: HNote[] = []; let found: HNote[] | null = null;
+    const dfs = (u: HNote) => { color.set(u, 1); st.push(u); for (const [a, b] of edges) if (a === u && !found) { if (color.get(b) === 1) found = st.slice(st.indexOf(b)); else if (!color.get(b)) dfs(b); } st.pop(); color.set(u, 2); };
+    for (const n of mine) if (!color.get(n) && !found) dfs(n); return found as HNote[] | null; })();
+  if (cyc) return out('ambiguous', 'supersedes_cycle', 'the supersedes relations of this task form a cycle, so none of the records can be called current', { references: cyc.map(refOf) });
+  for (const [a, b] of edges) if (a.recordedAt && b.recordedAt && a.recordedAt < b.recordedAt)
+    return out('ambiguous', 'supersedes_date_conflict', `${a.path} declares that it supersedes ${b.path}, but it was recorded earlier`, { references: [a, b].map(refOf) });
+  const dead = new Set(edges.map(([, b]) => b));
+  const live = mine.filter((n) => n.status !== 'STALE' && n.status !== 'SUPERSEDED' && !dead.has(n));
+  if (!live.length) {
+    if (unusable.length) return out('metadata_incomplete', 'unusable_metadata', 'every usable handoff of this task is stale or superseded, and records that claim this task have unusable metadata', { references: [...mine.map(refOf), ...unusableRefs] });
+    return out('no_match', 'all_inactive', 'every handoff of this task is STALE or SUPERSEDED; none is returned as current', { references: mine.map(refOf) });
+  }
+  const pick = (n: HNote, code: string, reason: string) => out('selected', code, reason, {
+    selected: { ...refOf(n), recorded_at_provenance: n.recordedAt ? 'runtime' : null }, provisional: n.status !== 'VERIFIED',
+    ...(unusable.length ? { not_considered: unusableRefs } : {}),
+  }, { path: n.path, body: n.body });
+  if (live.length === 1) return pick(live[0], 'single_candidate', live[0].recordedAt ? 'the only live handoff of this task' : 'the only live handoff of this task (legacy record without a runtime date)');
+  // 4. Several live records of the task: recency decides, and only when it is proven for all of them.
+  if (live.some((n) => !n.recordedAt)) return out('ambiguous', 'recency_unknown', 'several live handoffs of this task exist and at least one has no runtime recorded date, so the current one cannot be established; no explicit supersedes relation settles it', { references: live.map(refOf) });
+  const sorted = [...live].sort((a, b) => (a.recordedAt! < b.recordedAt! ? 1 : a.recordedAt! > b.recordedAt! ? -1 : 0));
+  if (sorted[0].recordedAt === sorted[1].recordedAt) return out('ambiguous', 'recency_tie', 'the two most recent live handoffs of this task carry the same recorded date', { references: sorted.filter((n) => n.recordedAt === sorted[0].recordedAt).map(refOf) });
+  // Verification status is not recency: an older VERIFIED record must never hide a more recent PROPOSED one without an explicit supersedes relation.
+  if (sorted[0].status !== 'VERIFIED' && live.some((n) => n.status === 'VERIFIED')) return out('ambiguous', 'verified_older_than_proposed', 'a VERIFIED handoff exists but a more recent PROPOSED one of the same task was recorded after it and nothing declares which is current', { references: live.map(refOf) });
+  return pick(sorted[0], sorted[0].status === 'VERIFIED' ? 'newest_verified' : 'newest_live', 'the most recent live handoff of this task by runtime recorded date');
+}
+
+export function resume(project: string, repo?: string, taskId?: unknown) {
+  const task = checkTaskId(taskId);
   const vault = vaultPath(project);
   const db = openDb(vault);
-  const rules = q(db, "SELECT path,body FROM notes WHERE path LIKE '01_RULES/%'");
-  const cur = q(db, "SELECT body FROM notes WHERE path='09_HANDOFFS/CURRENT_STATE.md'")[0]?.body ?? null;
-  const last = q(db, "SELECT path,body FROM notes WHERE type='handoff' AND path!='09_HANDOFFS/CURRENT_STATE.md' ORDER BY path DESC LIMIT 1")[0] ?? null;
-  db.close();
+  let rules: any[], cur: any, latest: { path: string; body: string } | null = null, handoff_selection: any;
+  try {
+    rules = q(db, "SELECT path,body FROM notes WHERE path LIKE '01_RULES/%'");
+    cur = q(db, "SELECT body FROM notes WHERE path='09_HANDOFFS/CURRENT_STATE.md'")[0]?.body ?? null;
+    if (task) { const r = selectHandoff(db, vault, project, task); latest = r.latest; handoff_selection = r.selection; }
+    else handoff_selection = { status: 'task_required', task_id: null, reason_code: 'task_required', reason: 'pass task_id (MCP) or --task ID (CLI) to select the handoff of one task; no handoff is returned without it' };
+  } finally { db.close(); }
   let git: any = null;
   if (repo) {
     try {
@@ -671,5 +857,5 @@ export function resume(project: string, repo?: string) {
       git = { head: run(['rev-parse', 'HEAD']), dirty_files: run(['status', '--porcelain']).split('\n').filter(Boolean).length };
     } catch { git = { error: 'not a git repo' }; }
   }
-  return { rules: rules.map((r) => r.path), current_state: cur, latest_handoff: last, git, note: 'Compare handoff changed_files/head with git before continuing.' };
+  return { rules: rules.map((r) => r.path), current_state: cur, latest_handoff: latest, handoff_selection, git, note: 'Compare handoff changed_files/head with git before continuing.' };
 }

@@ -1,0 +1,695 @@
+{
+ "manager": [
+  {
+   "name": "brain_whoami",
+   "description": "Report the role and project this MCP process is bound to (identity check)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "brain_status",
+   "description": "Index/vault diagnostics (read-only)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "brain_search",
+   "description": "Full-text search (FTS5), ranked by type/status; returns snippets + source path. Read-only: serves the current index.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "query": {
+      "type": "string"
+     },
+     "limit": {
+      "type": "number"
+     },
+     "types": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "query"
+    ]
+   }
+  },
+  {
+   "name": "brain_related",
+   "description": "Graph neighbours (depth 1-2) of a note (read-only)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "note": {
+      "type": "string"
+     },
+     "depth": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "note"
+    ]
+   }
+  },
+  {
+   "name": "brain_get",
+   "description": "Read a note by vault-relative path",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "path": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "path"
+    ]
+   }
+  },
+  {
+   "name": "brain_context",
+   "description": "Compact task context: mandatory rules (never trimmed) + budgeted auxiliary context with references (read-only)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "task_id": {
+      "type": "string"
+     },
+     "phase": {
+      "type": "number"
+     },
+     "token_budget": {
+      "type": "number"
+     },
+     "query": {
+      "type": "string"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "brain_propose",
+   "description": "Propose an ADR/learning/rule change (stored as PROPOSED; only the Tech Lead can approve)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "title": {
+      "type": "string"
+     },
+     "content": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "operation_key": {
+      "type": "string",
+      "description": "optional idempotency key (8-128 chars A-Za-z0-9._:-); retry with the same key after an unknown result"
+     }
+    },
+    "required": [
+     "title",
+     "content"
+    ]
+   }
+  },
+  {
+   "name": "brain_record",
+   "description": "Write a note in a folder permitted for your role",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "path": {
+      "type": "string"
+     },
+     "content": {
+      "type": "string"
+     },
+     "mode": {
+      "type": "string"
+     },
+     "operation_key": {
+      "type": "string",
+      "description": "optional idempotency key (8-128 chars A-Za-z0-9._:-); retry with the same key after an unknown result"
+     }
+    },
+    "required": [
+     "path",
+     "content"
+    ]
+   }
+  },
+  {
+   "name": "brain_validate",
+   "description": "Check broken links, duplicate ids, invalid status, stale code refs (read-only; repo must be the configured one)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "repo": {
+      "type": "string"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "brain_reindex",
+   "description": "Incremental reindex of the bound project (manager only)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "brain_init",
+   "description": "Idempotently create the bound project vault (manager only); rules are created as PROPOSED",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "repo": {
+      "type": "string"
+     },
+     "operation_key": {
+      "type": "string",
+      "description": "optional idempotency key (8-128 chars A-Za-z0-9._:-); retry with the same key after an unknown result"
+     }
+    },
+    "required": [
+     "name"
+    ]
+   }
+  },
+  {
+   "name": "brain_resume",
+   "description": "Session recovery: rules, CURRENT_STATE, latest handoff, git head/dirty count (read-only)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "repo": {
+      "type": "string"
+     }
+    },
+    "required": []
+   }
+  }
+ ],
+ "builder": [
+  {
+   "name": "brain_whoami",
+   "description": "Report the role and project this MCP process is bound to (identity check)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "brain_status",
+   "description": "Index/vault diagnostics (read-only)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "brain_search",
+   "description": "Full-text search (FTS5), ranked by type/status; returns snippets + source path. Read-only: serves the current index.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "query": {
+      "type": "string"
+     },
+     "limit": {
+      "type": "number"
+     },
+     "types": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "query"
+    ]
+   }
+  },
+  {
+   "name": "brain_related",
+   "description": "Graph neighbours (depth 1-2) of a note (read-only)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "note": {
+      "type": "string"
+     },
+     "depth": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "note"
+    ]
+   }
+  },
+  {
+   "name": "brain_get",
+   "description": "Read a note by vault-relative path",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "path": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "path"
+    ]
+   }
+  },
+  {
+   "name": "brain_context",
+   "description": "Compact task context: mandatory rules (never trimmed) + budgeted auxiliary context with references (read-only)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "task_id": {
+      "type": "string"
+     },
+     "phase": {
+      "type": "number"
+     },
+     "token_budget": {
+      "type": "number"
+     },
+     "query": {
+      "type": "string"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "brain_propose",
+   "description": "Propose an ADR/learning/rule change (stored as PROPOSED; only the Tech Lead can approve)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "title": {
+      "type": "string"
+     },
+     "content": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "operation_key": {
+      "type": "string",
+      "description": "optional idempotency key (8-128 chars A-Za-z0-9._:-); retry with the same key after an unknown result"
+     }
+    },
+    "required": [
+     "title",
+     "content"
+    ]
+   }
+  },
+  {
+   "name": "brain_record",
+   "description": "Write a note in a folder permitted for your role",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "path": {
+      "type": "string"
+     },
+     "content": {
+      "type": "string"
+     },
+     "mode": {
+      "type": "string"
+     },
+     "operation_key": {
+      "type": "string",
+      "description": "optional idempotency key (8-128 chars A-Za-z0-9._:-); retry with the same key after an unknown result"
+     }
+    },
+    "required": [
+     "path",
+     "content"
+    ]
+   }
+  },
+  {
+   "name": "brain_validate",
+   "description": "Check broken links, duplicate ids, invalid status, stale code refs (read-only; repo must be the configured one)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "repo": {
+      "type": "string"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "brain_resume",
+   "description": "Session recovery: rules, CURRENT_STATE, latest handoff, git head/dirty count (read-only)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "repo": {
+      "type": "string"
+     }
+    },
+    "required": []
+   }
+  }
+ ],
+ "reviewer": [
+  {
+   "name": "brain_whoami",
+   "description": "Report the role and project this MCP process is bound to (identity check)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "brain_status",
+   "description": "Index/vault diagnostics (read-only)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "brain_search",
+   "description": "Full-text search (FTS5), ranked by type/status; returns snippets + source path. Read-only: serves the current index.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "query": {
+      "type": "string"
+     },
+     "limit": {
+      "type": "number"
+     },
+     "types": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "query"
+    ]
+   }
+  },
+  {
+   "name": "brain_related",
+   "description": "Graph neighbours (depth 1-2) of a note (read-only)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "note": {
+      "type": "string"
+     },
+     "depth": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "note"
+    ]
+   }
+  },
+  {
+   "name": "brain_get",
+   "description": "Read a note by vault-relative path",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "path": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "path"
+    ]
+   }
+  },
+  {
+   "name": "brain_context",
+   "description": "Compact task context: mandatory rules (never trimmed) + budgeted auxiliary context with references (read-only)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "task_id": {
+      "type": "string"
+     },
+     "phase": {
+      "type": "number"
+     },
+     "token_budget": {
+      "type": "number"
+     },
+     "query": {
+      "type": "string"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "brain_propose",
+   "description": "Propose an ADR/learning/rule change (stored as PROPOSED; only the Tech Lead can approve)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "title": {
+      "type": "string"
+     },
+     "content": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "operation_key": {
+      "type": "string",
+      "description": "optional idempotency key (8-128 chars A-Za-z0-9._:-); retry with the same key after an unknown result"
+     }
+    },
+    "required": [
+     "title",
+     "content"
+    ]
+   }
+  },
+  {
+   "name": "brain_record",
+   "description": "Write a note in a folder permitted for your role",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "path": {
+      "type": "string"
+     },
+     "content": {
+      "type": "string"
+     },
+     "mode": {
+      "type": "string"
+     },
+     "operation_key": {
+      "type": "string",
+      "description": "optional idempotency key (8-128 chars A-Za-z0-9._:-); retry with the same key after an unknown result"
+     }
+    },
+    "required": [
+     "path",
+     "content"
+    ]
+   }
+  },
+  {
+   "name": "brain_validate",
+   "description": "Check broken links, duplicate ids, invalid status, stale code refs (read-only; repo must be the configured one)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "repo": {
+      "type": "string"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "brain_resume",
+   "description": "Session recovery: rules, CURRENT_STATE, latest handoff, git head/dirty count (read-only)",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project": {
+      "type": "string",
+      "description": "optional; must equal the project this process is bound to"
+     },
+     "repo": {
+      "type": "string"
+     }
+    },
+    "required": []
+   }
+  }
+ ]
+}
