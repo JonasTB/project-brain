@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="230" viewBox="0 0 1000 230" role="img" aria-labelledby="t d">
+<title id="t">Recall, Work, Remember</title><desc id="d">Illustration of the loop: the agent recalls project notes, works, then records a lesson.</desc>
+<style>.h{font:700 22px system-ui,sans-serif}.s{font:15px system-ui,sans-serif;fill:#334155}.a{font:15px system-ui,sans-serif;fill:#64748b}</style>
+<rect width="1000" height="230" fill="#f8fafc" rx="14"/>
+<rect x="30" y="40" width="300" height="150" rx="14" fill="#fff" stroke="#275ee1" stroke-width="2"/><text x="54" y="80" class="h" style="fill:#275ee1">1 · Recall</text><text x="54" y="112" class="s">Agent is guided to search</text><text x="54" y="134" class="s">relevant notes and handoffs</text><text x="54" y="156" class="s">before it starts.</text>
+<rect x="350" y="40" width="300" height="150" rx="14" fill="#fff" stroke="#475569" stroke-width="2"/><text x="374" y="80" class="h" style="fill:#475569">2 · Work</text><text x="374" y="112" class="s">You code as usual in</text><text x="374" y="134" class="s">Claude Code or Codex.</text><text x="374" y="156" class="s">Nothing changes in your flow.</text>
+<rect x="670" y="40" width="300" height="150" rx="14" fill="#fff" stroke="#027e75" stroke-width="2"/><text x="694" y="80" class="h" style="fill:#027e75">3 · Remember</text><text x="694" y="112" class="s">After a verified result the agent</text><text x="694" y="134" class="s">may record a lesson or handoff</text><text x="694" y="156" class="s">in its allowed folders.</text>
+<path d="M332 115h16M652 115h16" stroke="#94a3b8" stroke-width="3" marker-end="url(#m)"/><defs><marker id="m" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0L8 4L0 8z" fill="#94a3b8"/></marker></defs>
+<text x="500" y="215" text-anchor="middle" class="a">Recall and Remember are instructions to the agent, not automation: the agent decides when to use them.</text>
+</svg>

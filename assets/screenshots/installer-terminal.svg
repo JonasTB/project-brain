@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="1112" viewBox="0 0 1040 1112" role="img" aria-labelledby="t d">
+<title id="t">Project Brain installer in a real macOS terminal</title>
+<desc id="d">Excerpt of a real interactive terminal session (sanitized: home folder shown as /Users/demo). Installer steps 1, 3 and 4, then the init of a project.</desc>
+<style>text{font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#cbd5e1}.cmd{fill:#f8fafc;font-weight:700}.ok{fill:#34d399}.warn{fill:#fbbf24}.step{fill:#7dd3fc;font-weight:700}.ttl{fill:#f8fafc;font-weight:700}.dim{fill:#64748b}.bar{font:12px ui-monospace,Menlo,monospace;fill:#94a3b8}</style>
+<rect width="1040" height="1112" rx="10" fill="#0f172a"/><rect width="1040" height="36" rx="10" fill="#1e293b"/><rect y="20" width="1040" height="16" fill="#1e293b"/>
+<circle cx="22" cy="18" r="6" fill="#ef4444"/><circle cx="42" cy="18" r="6" fill="#f59e0b"/><circle cx="62" cy="18" r="6" fill="#22c55e"/>
+<text x="520" y="22" text-anchor="middle" class="bar">Terminal — sh ./install.sh (real session, sanitized excerpt)</text>
+<text x="24" y="64" class="cmd" xml:space="preserve">$ sh ./install.sh</text>
+<text x="24" y="82" class="txt" xml:space="preserve"> </text>
+<text x="24" y="100" class="ttl" xml:space="preserve">Project Brain · installer · Stable 0.1.1 (Trusted Local)</text>
+<text x="24" y="118" class="txt" xml:space="preserve">--------------------------------------------------------</text>
+<text x="24" y="136" class="txt" xml:space="preserve"> </text>
+<text x="24" y="154" class="step" xml:space="preserve">[1/5] Checking this computer</text>
+<path d="M0 4l4 4 8-9" transform="translate(40 160)" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="172" class="txt" xml:space="preserve">macOS</text>
+<path d="M0 4l4 4 8-9" transform="translate(40 178)" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="190" class="txt" xml:space="preserve">Node.js v24.4.1 at /Users/demo/.nvm/versions/node/v24.4.1/bin/node</text>
+<path d="M0 4l4 4 8-9" transform="translate(40 196)" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="208" class="txt" xml:space="preserve">Claude Code: /Users/demo/.local/bin/claude</text>
+<path d="M0 4l4 4 8-9" transform="translate(40 214)" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="226" class="txt" xml:space="preserve">Codex: /Users/demo/.nvm/versions/node/v24.4.1/bin/codex</text>
+<path d="M0 4l4 4 8-9" transform="translate(40 232)" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="244" class="txt" xml:space="preserve">Obsidian: found</text>
+<text x="24" y="262" class="txt" xml:space="preserve"> </text>
+<text x="24" y="280" class="step" xml:space="preserve">[2/5] Choices (press Enter for the recommended answer)</text>
+<text x="24" y="298" class="txt" xml:space="preserve">  ? Where should your vaults live? [/Users/demo/Obsidian/ProjectBrain]</text>
+<text x="24" y="316" class="dim" xml:space="preserve">  …</text>
+<text x="24" y="334" class="step" xml:space="preserve">[3/5] Preparing the verified package</text>
+<path d="M0 4l4 4 8-9" transform="translate(40 340)" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="352" class="txt" xml:space="preserve">Manifest SHA-256 42bbde269d77… (26 files)</text>
+<path d="M0 4l4 4 8-9" transform="translate(40 358)" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="370" class="txt" xml:space="preserve">Every file matches its recorded SHA-256</text>
+<path d="M0 4l4 4 8-9" transform="translate(40 376)" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="388" class="txt" xml:space="preserve">Static gate passed (0.1.1+2788fe4c8a53)</text>
+<text x="24" y="406" class="txt" xml:space="preserve"> </text>
+<text x="24" y="424" class="step" xml:space="preserve">[4/5] Installing</text>
+<path d="M0 4l4 4 8-9" transform="translate(40 430)" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="442" class="txt" xml:space="preserve">Installed Stable 0.1.1 at /Users/demo/.local/share/project-brain/runtime-0.1.1 (read-only)</text>
+<text x="24" y="460" class="txt" xml:space="preserve"> </text>
+<text x="24" y="478" class="dim" xml:space="preserve">  …  (PATH choice and the rest of the installer omitted from this excerpt)</text>
+<text x="24" y="496" class="txt" xml:space="preserve"> </text>
+<text x="24" y="514" class="cmd" xml:space="preserve">$ &lt;project-brain&gt; init</text>
+<text x="24" y="532" class="txt" xml:space="preserve"> </text>
+<text x="24" y="550" class="ttl" xml:space="preserve">Project Brain · initialize your project</text>
+<text x="24" y="568" class="txt" xml:space="preserve">---------------------------------------</text>
+<text x="24" y="586" class="txt" xml:space="preserve">  Project : my-app-d999a7</text>
+<text x="24" y="604" class="txt" xml:space="preserve">  Folder  : /Users/demo/my-app</text>
+<text x="24" y="622" class="txt" xml:space="preserve">  Vault   : /Users/demo/Obsidian/ProjectBrain/my-app-d999a7</text>
+<text x="24" y="640" class="txt" xml:space="preserve">  Clients : Claude Code, Codex</text>
+<text x="24" y="658" class="txt" xml:space="preserve">  ? Set up this project now? (Y/n) [y]</text>
+<text x="24" y="676" class="txt" xml:space="preserve"> </text>
+<text x="24" y="694" class="step" xml:space="preserve">[1/4] Vault</text>
+<path d="M0 4l4 4 8-9" transform="translate(40 700)" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="712" class="txt" xml:space="preserve">Vault created at /Users/demo/Obsidian/ProjectBrain/my-app-d999a7</text>
+<text x="24" y="730" class="txt" xml:space="preserve"> </text>
+<text x="24" y="748" class="step" xml:space="preserve">[2/4] Claude Code</text>
+<path d="M0 4l4 4 8-9" transform="translate(40 754)" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="766" class="txt" xml:space="preserve">Claude Code: local `project-brain` server added for this project only</text>
+<path d="M0 4l4 4 8-9" transform="translate(40 772)" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="784" class="txt" xml:space="preserve">CLAUDE.local.md instructions added</text>
+<text x="24" y="802" class="txt" xml:space="preserve"> </text>
+<text x="24" y="820" class="step" xml:space="preserve">[3/4] Codex</text>
+<path d="M0 4l4 4 8-9" transform="translate(40 826)" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="838" class="txt" xml:space="preserve">Codex: project-local `project-brain` server added to .codex/config.toml (trust stays your decision)</text>
+<path d="M0 4l4 4 8-9" transform="translate(40 844)" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="856" class="txt" xml:space="preserve">AGENTS.md instructions added</text>
+<text x="24" y="874" class="txt" xml:space="preserve"> </text>
+<text x="24" y="892" class="step" xml:space="preserve">[4/4] Housekeeping</text>
+<path d="M0 4l4 4 8-9" transform="translate(40 898)" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="56" y="910" class="txt" xml:space="preserve">Local-only files kept out of Git status (.codex/config.toml, CLAUDE.local.md)</text>
+<text x="24" y="928" class="txt" xml:space="preserve"> </text>
+<text x="24" y="946" class="txt" xml:space="preserve"> </text>
+<text x="24" y="964" class="ttl" xml:space="preserve">Ready</text>
+<text x="24" y="982" class="txt" xml:space="preserve">-----</text>
+<text x="24" y="1000" class="txt" xml:space="preserve">  Obsidian : open the folder  /Users/demo/Obsidian/ProjectBrain/my-app-d999a7  as a vault (Open folder as vault).</text>
+<text x="24" y="1018" class="txt" xml:space="preserve">  Coding   : start Claude Code or Codex in /Users/demo/my-app and work as usual.</text>
+<text x="24" y="1036" class="txt" xml:space="preserve">  Codex    : it asks once whether to trust this folder; answer yes to load the project-brain server.</text>
+<text x="24" y="1054" class="txt" xml:space="preserve">  After editing notes by hand: run  /Users/demo/.local/share/project-brain/bin/project-brain reindex  inside the project.</text>
+</svg>
