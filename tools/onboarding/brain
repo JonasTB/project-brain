@@ -1,0 +1,32 @@
+#!/bin/sh
+# project-brain onboarding wrapper (managed by install.sh; safe to delete)
+# `brain init` with no name starts the guided setup for the current project. Everything else is forwarded unchanged to the Stable CLI.
+# For the project commands below, if no BRAIN_* variable is set and the current folder is inside an initialized project, the binding is supplied.
+self="$0"; while [ -h "$self" ]; do l=$(readlink "$self"); case "$l" in /*) self="$l";; *) self="$(dirname "$self")/$l";; esac; done
+PB_HOME=$(cd "$(dirname "$self")/.." && pwd -P)
+conf() { sed -n "s/^$1=//p" "$PB_HOME/onboarding.conf" 2>/dev/null | head -1; }
+NODE=$(conf node); RUNTIME=$(conf runtime)
+if [ -z "$NODE" ] || [ ! -x "$NODE" ] || [ ! -f "$RUNTIME/src/cli.ts" ]; then echo "brain: Project Brain is not installed correctly (see $PB_HOME/onboarding.conf). Run the installer again." >&2; exit 2; fi
+explicit=0
+for v in BRAIN_ROLE BRAIN_PROJECT BRAIN_ROOT BRAIN_HOME BRAIN_REPO; do eval "[ -n \"\${$v+x}\" ]" && explicit=1; done
+if [ "${1:-}" = init ] && [ "$explicit" = 0 ]; then
+  case "${2:-}" in
+    ""|--yes|-y|--no-color|--help|-h) shift; PB_INVOKED="$0" exec /usr/bin/python3 -B "$PB_HOME/onboarding/pb_init.py" "$@" ;;
+  esac
+fi
+case "${1:-}" in
+  status|reindex|search|related|context|validate|resume)
+    if [ "$explicit" = 0 ]; then
+      here=$(pwd -P)
+      for f in "$PB_HOME"/projects/*.conf; do
+        [ -f "$f" ] || continue
+        root=$(sed -n 's/^root=//p' "$f" | head -1)
+        case "$here/" in "$root"/*)
+          export BRAIN_ROLE=manager BRAIN_PROJECT=$(sed -n 's/^id=//p' "$f" | head -1) BRAIN_ROOT=$(sed -n 's/^vault_root=//p' "$f" | head -1) BRAIN_REPO="$root"
+          BRAIN_HOME=$(sed -n 's/^audit=//p' "$f" | head -1)/cli; mkdir -p "$BRAIN_HOME"; export BRAIN_HOME; break ;;
+        esac
+      done
+    fi ;;
+esac
+export NODE_NO_WARNINGS=1
+exec "$NODE" "$RUNTIME/src/cli.ts" "$@"
